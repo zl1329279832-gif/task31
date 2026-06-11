@@ -391,7 +391,10 @@ public class ForeRESTController {
         User user = (User) session.getAttribute("user");
         if (null == user) return Result.fail("未登录");
         try {
-            orderService.cancelOrder(oid);
+            boolean cancelled = orderService.cancelOrder(oid);
+            if (!cancelled) {
+                return Result.fail("订单已支付或已取消,无法取消");
+            }
             return Result.success();
         } catch (RuntimeException e) {
             return Result.fail(e.getMessage());

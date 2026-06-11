@@ -36,6 +36,9 @@ public class OrderItem {
     private float totalDiscount;
     private float actualPayment;
     private int reservedStock;
+
+    @Version
+    private int version;
     public int getNumber() {
         return number;
     }

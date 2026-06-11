@@ -2,6 +2,8 @@ package com.ozm.tmall.entity.service;
 
 import com.ozm.tmall.entity.dao.OrderDAO;
 import com.ozm.tmall.entity.pojo.Order;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -12,6 +14,7 @@ import java.util.List;
 @Service
 public class PaymentTimeoutService {
 
+    private static final Logger logger = LoggerFactory.getLogger(PaymentTimeoutService.class);
     private static final int PAYMENT_TIMEOUT_MINUTES = 30;
 
     @Autowired
@@ -29,9 +32,14 @@ public class PaymentTimeoutService {
 
         for (Order order : expiredOrders) {
             try {
-                orderService.cancelOrder(order.getId());
+                boolean cancelled = orderService.cancelOrder(order.getId());
+                if (cancelled) {
+                    logger.info("超时取消订单: id={}, orderCode={}", order.getId(), order.getOrderCode());
+                } else {
+                    logger.debug("订单已非待支付状态, 跳过: id={}", order.getId());
+                }
             } catch (Exception e) {
-                // 日志记录, 下次扫描会重试
+                logger.warn("取消超时订单失败: id={}, error={}", order.getId(), e.getMessage());
             }
         }
     }

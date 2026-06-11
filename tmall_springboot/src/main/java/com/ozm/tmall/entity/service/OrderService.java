@@ -52,6 +52,8 @@ public class OrderService {
     @Autowired
     PurchaseLimitService purchaseLimitService;
     @Autowired
+    ProductService productService;
+    @Autowired
     OrderItemDiscountDAO orderItemDiscountDAO;
     @Autowired
     RedisTemplate<String, Object> redisTemplate;
@@ -217,6 +219,9 @@ public class OrderService {
                     30, TimeUnit.MINUTES
             );
 
+            // 8. 同步 ES 价格缓存 (确保促销后搜索价格一致)
+            productService.syncPricesToES();
+
             return new SettlementResult(order.getId(), totalOriginal, totalDiscount, actualPayment);
 
         } catch (Exception e) {
@@ -229,22 +234,27 @@ public class OrderService {
     }
 
     /**
-     * 取消订单: 释放库存 + 释放优惠券 + 删除优惠明细 + 状态改 cancelled
+     * 取消订单: 原子 CAS 状态转换 → 释放库存 + 释放优惠券 + 删除优惠明细
+     * 如果订单已被支付(CAS 失败), 则静默跳过, 不做任何操作。
      */
     @CacheEvict(allEntries = true)
     @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
-    public void cancelOrder(int orderId) {
+    public boolean cancelOrder(int orderId) {
+        // 原子 CAS: 仅当 status=waitPay 时转为 cancelled
+        int updated = orderDAO.updateStatusIf(orderId, cancelled, waitPay);
+        if (updated == 0) {
+            // 订单已被支付或已取消, 无需操作
+            return false;
+        }
+
         Order order = get(orderId);
         if (order == null) {
             throw new RuntimeException("订单不存在");
         }
-        if (!OrderService.waitPay.equals(order.getStatus())) {
-            throw new RuntimeException("只能取消待支付订单");
-        }
 
         List<OrderItem> ois = orderItemService.listByOrder(order);
         for (OrderItem oi : ois) {
-            // 释放库存
+            // 释放库存 (Lua 脚本内含安全检查: 如果 lock 不足则跳过)
             if (oi.getReservedStock() > 0) {
                 inventoryService.releaseStock(oi.getProduct().getId(), oi.getReservedStock());
                 oi.setReservedStock(0);
@@ -254,20 +264,19 @@ public class OrderService {
             orderItemDiscountDAO.deleteByOrderItem(oi);
         }
 
-        // 释放优惠券
+        // 释放优惠券 (仅 LOCKED 状态的会被释放, 已 USED 的不受影响)
         couponService.releaseCoupons(order.getOrderCode());
-
-        // 更新状态
-        order.setStatus(cancelled);
-        update(order);
 
         // 删除超时 key
         redisTemplate.delete("order:timeout:" + order.getOrderCode());
+
+        return true;
     }
 
     /**
      * 幂等支付回调。
-     * @return true = 首次处理成功, false = 重复调用(已处理过)
+     * 双重保护: Redis 幂等 key + DB CAS 状态转换。
+     * @return true = 首次处理成功, false = 重复调用或订单已取消
      */
     @CacheEvict(allEntries = true)
     @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
@@ -277,18 +286,25 @@ public class OrderService {
             throw new RuntimeException("订单不存在");
         }
 
-        // Redis 幂等检查
-        String key = "order:idempotent:" + order.getOrderCode();
+        // 第一层: Redis 幂等检查 (快速拒绝重复调用)
+        String idempotentKey = "order:idempotent:" + order.getOrderCode();
         Long result = redisTemplate.execute(
                 idempotentScript,
-                Collections.singletonList(key)
+                Collections.singletonList(idempotentKey)
         );
         if (result == null || result == 0L) {
             return false; // 已处理过
         }
 
-        // 更新订单状态
-        order.setStatus(OrderService.waitDelivery);
+        // 第二层: DB CAS 状态转换 (与 cancelOrder 互斥)
+        int updated = orderDAO.updateStatusIf(orderId, waitDelivery, waitPay);
+        if (updated == 0) {
+            // 订单已被取消 — 清理刚设置的 Redis 幂等 key
+            redisTemplate.delete(idempotentKey);
+            return false;
+        }
+
+        // 更新支付信息
         order.setPayDate(new Date());
         order.setPaymentIdempotentKey(UUID.randomUUID().toString());
         update(order);
