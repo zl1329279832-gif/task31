@@ -36,9 +36,16 @@ public class Order {
     private Date confirmDate;
     private String status;
 
+    private float originalTotal;
+    private float discountTotal;
+    private float payAmount;
+    private Date expireDate;
+
     //一条订单项可以有多个商品
     @Transient
     private List<OrderItem> orderItems;
+    @Transient
+    private List<OrderDiscount> orderDiscounts;
     @Transient
     private float total;
     @Transient
@@ -72,6 +79,9 @@ public class Order {
                 break;
             case OrderService.delete:
                 desc="刪除";
+                break;
+            case OrderService.expired:
+                desc="已过期";
                 break;
             default:
                 desc="未知";
@@ -191,6 +201,46 @@ public class Order {
 
     public void setTotalNumber(int totalNumber) {
         this.totalNumber = totalNumber;
+    }
+
+    public float getOriginalTotal() {
+        return originalTotal;
+    }
+
+    public void setOriginalTotal(float originalTotal) {
+        this.originalTotal = originalTotal;
+    }
+
+    public float getDiscountTotal() {
+        return discountTotal;
+    }
+
+    public void setDiscountTotal(float discountTotal) {
+        this.discountTotal = discountTotal;
+    }
+
+    public float getPayAmount() {
+        return payAmount;
+    }
+
+    public void setPayAmount(float payAmount) {
+        this.payAmount = payAmount;
+    }
+
+    public Date getExpireDate() {
+        return expireDate;
+    }
+
+    public void setExpireDate(Date expireDate) {
+        this.expireDate = expireDate;
+    }
+
+    public List<OrderDiscount> getOrderDiscounts() {
+        return orderDiscounts;
+    }
+
+    public void setOrderDiscounts(List<OrderDiscount> orderDiscounts) {
+        this.orderDiscounts = orderDiscounts;
     }
 
 }

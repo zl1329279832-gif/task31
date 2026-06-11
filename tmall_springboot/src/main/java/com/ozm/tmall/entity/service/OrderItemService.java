@@ -37,7 +37,11 @@ public class OrderItemService {
         float total = 0;
         int totalNumber = 0;
         for (OrderItem oi :orderItems) {
-            total+=oi.getNumber()*oi.getProduct().getPromotePrice();
+            if (oi.getPayAmount() > 0) {
+                total += oi.getPayAmount();
+            } else {
+                total += oi.getNumber() * oi.getProduct().getPromotePrice();
+            }
             totalNumber+=oi.getNumber();
             productImageService.setFirstProdutImage(oi.getProduct());
         }

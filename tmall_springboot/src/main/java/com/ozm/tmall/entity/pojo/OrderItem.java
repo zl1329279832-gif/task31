@@ -30,6 +30,10 @@ public class OrderItem {
     private User user;
     //商品订单购买数量
     private int number;
+    private float unitPrice;
+    private float lineTotal;
+    private float discountAmount;
+    private float payAmount;
     public int getNumber() {
         return number;
     }
@@ -61,6 +65,37 @@ public class OrderItem {
         this.id = id;
     }
 
+    public float getUnitPrice() {
+        return unitPrice;
+    }
+
+    public void setUnitPrice(float unitPrice) {
+        this.unitPrice = unitPrice;
+    }
+
+    public float getLineTotal() {
+        return lineTotal;
+    }
+
+    public void setLineTotal(float lineTotal) {
+        this.lineTotal = lineTotal;
+    }
+
+    public float getDiscountAmount() {
+        return discountAmount;
+    }
+
+    public void setDiscountAmount(float discountAmount) {
+        this.discountAmount = discountAmount;
+    }
+
+    public float getPayAmount() {
+        return payAmount;
+    }
+
+    public void setPayAmount(float payAmount) {
+        this.payAmount = payAmount;
+    }
 
 
 }

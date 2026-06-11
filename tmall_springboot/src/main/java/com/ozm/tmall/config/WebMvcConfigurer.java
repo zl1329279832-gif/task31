@@ -51,7 +51,8 @@ public class WebMvcConfigurer extends WebMvcConfigurerAdapter {
                         "/bought","/confirmPay","/orderConfirmed","/forebuyone",
                         "/forebuy","/foreaddCart","/forecart","/forechangeOrderItem",
                         "/foredeleteOrderItem","/forecreateOrder","/forepayed","/forebought",
-                        "/foreconfirmPay","/foreorderConfirmed","/foredeleteOrder","/forereview","/foredoreview"
+                        "/foreconfirmPay","/foreorderConfirmed","/foredeleteOrder","/forereview","/foredoreview",
+                        "/foreproductStock/**"
                         );
 
 

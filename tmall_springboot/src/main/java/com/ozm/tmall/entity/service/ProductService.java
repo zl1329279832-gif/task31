@@ -45,6 +45,9 @@ public class ProductService {
     @Autowired
     ProductESDAO productESDAO;
 
+    @Autowired
+    StockService stockService;
+
 
     //加载数据
     public Page4Navigator<Product> list(int cid, int start, int size, int navigatePages) {
@@ -188,6 +191,17 @@ public class ProductService {
 
     /* ------------------       es          ------------------      */
 
+
+    /* ------------------       库存          ------------------      */
+    public int getAvailableStock(int productId) {
+        Product product = get(productId);
+        return stockService.getAvailableStock(product);
+    }
+
+    public int getAvailableStock(Product product) {
+        return stockService.getAvailableStock(product);
+    }
+    /* ------------------       库存          ------------------      */
 
 }
 

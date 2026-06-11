@@ -31,6 +31,9 @@ public class Product{
     private int stock;//库存
     private Date createDate;//创建日期
 
+    @javax.persistence.Version
+    private int version;//乐观锁版本号
+
     //产品图片对象，因为可能一个产品包含多个图片对象，所以这里接收的是序列化的图片对象
     //该字段非数据库所拥有
     @Transient
@@ -152,6 +155,14 @@ public class Product{
 
     public void setFirstProductImage(ProductImage firstProductImage) {
         this.firstProductImage = firstProductImage;
+    }
+
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
     }
 
     @Override

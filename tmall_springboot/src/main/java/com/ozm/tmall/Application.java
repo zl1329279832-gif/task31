@@ -6,10 +6,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.data.elasticsearch.repository.config.EnableElasticsearchRepositories;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 //启动类 代替自动生成的 TmallSpringbootApplication.java
 //启动缓存用于redis服务器
 @EnableCaching
+@EnableScheduling
 //启动es 为es和jpa分别指定不同的包名，否则会出错
 @EnableElasticsearchRepositories(basePackages = "com.ozm.tmall.es")
 //ex要JPA操作的对象

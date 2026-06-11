@@ -38,6 +38,14 @@ public class ForeRESTController {
     OrderItemService orderItemService;
     @Autowired
     OrderService orderService;
+    @Autowired
+    StockService stockService;
+    @Autowired
+    PromotionEngine promotionEngine;
+    @Autowired
+    PurchaseLimitService purchaseLimitService;
+    @Autowired
+    PaymentService paymentService;
 
 
     //首页映射
@@ -247,6 +255,15 @@ public class ForeRESTController {
 
         Product p = productService.get(pid);
         User user = (User)session.getAttribute("user");
+
+        // 库存校验
+        int available = productService.getAvailableStock(p);
+        if (available < num) {
+            throw new RuntimeException("库存不足，当前可用: " + available);
+        }
+        // 限购校验
+        purchaseLimitService.checkLimit(user, p, num);
+
         boolean found = false; //默认找不到
         int oiid = 0;
         //第一种情况
@@ -282,29 +299,27 @@ public class ForeRESTController {
     //利用Oiid获得对应订单项，在订单页中读出对应数据
     @GetMapping("/forebuy")
     public Object buy(String[] oiid,HttpSession session){
-        //这里要用字符串数组试图获取多个oiid，而不是int类型仅仅获取一个oiid?
-        // 因为根据购物流程环节与表关系，结算页面还需要显示在购物车中选中的多条OrderItem数据，
-        // 所以为了兼容从购物车页面跳转过来的需求，要用字符串数组获取多个oiid
-        List<OrderItem> orderItems = new ArrayList<>(); //当商品在购物车被多选立即购物时，就需要接收多个OrderItem
-        float total = 0;//用于计算总价
+        List<OrderItem> orderItems = new ArrayList<>();
         for (String strid : oiid) {
             int id = Integer.parseInt(strid);
             OrderItem oi= orderItemService.get(id);
-            total += oi.getProduct().getPromotePrice()*oi.getNumber();
-            //将当前的OrderItem添加到List<OrderItem>中
             orderItems.add(oi);
         }
-        //为每个OrderItem对应的每个产品设置预览图，按顺序，这个设置是单纯的setter
+        //为每个OrderItem对应的每个产品设置预览图
         productImageService.setFirstProdutImagesOnOrderItems(orderItems);
-        //返回的OrderItems中的product上就会有上一部设置的预览图
         session.setAttribute("ois", orderItems);
+
+        // 促销预览计算
+        User user = (User) session.getAttribute("user");
+        PromotionResult promoResult = promotionEngine.calculate(orderItems, user);
 
         Map<String,Object> map = new HashMap<>();
         map.put("orderItems", orderItems);
-        map.put("total", total);
+        map.put("total", promoResult.getPayAmount());
+        map.put("originalTotal", promoResult.getOriginalTotal());
+        map.put("discountTotal", promoResult.getDiscountTotal());
+        map.put("promotionDetails", promoResult.getDetails());
         return Result.success(map);
-
-
     }
 
 
@@ -334,17 +349,21 @@ public class ForeRESTController {
     //从购物车中更新订单数量 var url = "forechangeOrderItem?pid="+pid+"&num="+num;
     @GetMapping("/forechangeOrderItem")
     public Object changeOrderItem(@RequestParam("pid")int pid,@RequestParam("num")int num,HttpSession session){
-        //通过pid和user从List<orderItem>中读出对应的orderItem
         Product product = productService.get(pid);
         User user  = (User)session.getAttribute("user");
-        //检查登录状态
         if(null==user)
             return Result.fail("未登录");
+
+        // 库存校验
+        int available = productService.getAvailableStock(product);
+        if (available < num) {
+            return Result.fail("库存不足，当前可用: " + available);
+        }
+
         List<OrderItem> orderItemList = orderItemService.listByUser(user);
         for(OrderItem orderItem:orderItemList){
             if(orderItem.getProduct().getId()==product.getId()){
                 orderItem.setNumber(num);
-                //将数量更新在数据上
                 orderItemService.update(orderItem);
                 break;
             }
@@ -355,14 +374,6 @@ public class ForeRESTController {
     //创建订单
     @PostMapping("/forecreateOrder")
     public Object createOrder(@RequestBody Order order,HttpSession session){
-//        1. 从session中获取user对象
-//        2. 根据当前时间加上一个4位随机数生成订单号
-//        3. 根据上述参数，创建订单对象
-//        4. 把订单状态设置为等待支付
-//        5. 从session中获取订单项集合 ( 在结算功能的ForeRESTController.buy() ，订单项集合被放到了session中 )
-//        7. 把订单加入到数据库，并且遍历订单项集合，设置每个订单项的order，更新到数据库
-//        8. 统计本次订单的总金额
-//        9. 返回总金额 和oid方便跳转到付款页面
         User user = (User)session.getAttribute("user");
         if (null==user){
             return Result.fail("未登录");
@@ -371,28 +382,59 @@ public class ForeRESTController {
         String orderCode =  new SimpleDateFormat("yyyyMMddHHmmssSSS").format(new Date()) + RandomUtils.nextInt(10000);
         order.setOrderCode(orderCode);
         order.setCreateDate(new Date());
-        order.setUser(user); //设置user对象，用于设置uid
+        order.setUser(user);
         order.setStatus(OrderService.waitPay);
-        //将每个orderItem的order设置为当前order
+
         List<OrderItem> orderItemList = (List<OrderItem>)session.getAttribute("ois");
-        float total =orderService.add(order,orderItemList);
 
-        Map<String,Object> map = new HashMap<>();
-        map.put("oid", order.getId());
-        map.put("total", total);
-
-        return Result.success(map);
-
+        try {
+            float payAmount = orderService.add(order, orderItemList, user);
+            Map<String,Object> map = new HashMap<>();
+            map.put("oid", order.getId());
+            map.put("total", payAmount);
+            return Result.success(map);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
     }
 
     //支付成功页面
     @GetMapping("/forepayed")
-    public Object payed(@RequestParam("oid")int oid){
-        //更新支付时间到订单上和更改状态带待发货
+    public Object payed(@RequestParam("oid")int oid,
+                        @RequestParam(value="callbackId", required=false) String callbackId){
+        // 幂等校验
+        if (callbackId != null) {
+            boolean duplicate = paymentService.isDuplicateCallback(callbackId);
+            if (duplicate) {
+                Order order = orderService.get(oid);
+                return order;
+            }
+        }
+
         Order order = orderService.get(oid);
+
+        // 校验订单状态必须为waitPay
+        if (!OrderService.waitPay.equals(order.getStatus())) {
+            return Result.fail("订单状态异常: " + order.getStatus());
+        }
+
+        // 确认库存扣减
+        try {
+            stockService.confirmStock(order);
+        } catch (RuntimeException e) {
+            return Result.fail("库存确认失败: " + e.getMessage());
+        }
+
         order.setStatus(OrderService.waitDelivery);
         order.setPayDate(new Date());
         orderService.update(order);
+
+        // 记录支付并标记幂等
+        if (callbackId == null) {
+            callbackId = "LOCAL-" + order.getOrderCode();
+        }
+        paymentService.handleCallback(callbackId, order.getOrderCode(), order.getPayAmount());
+
         return order;
     }
 
@@ -437,9 +479,25 @@ public class ForeRESTController {
     @PutMapping(value = "/foredeleteOrder")
     public Object deleteOrder(@RequestParam("oid") int oid){
         Order o = orderService.get(oid);
-        o.setStatus(OrderService.delete);
-        orderService.update(o);
+        // waitPay状态可取消并释放库存
+        if (OrderService.waitPay.equals(o.getStatus())) {
+            orderService.cancelOrder(o);
+        } else {
+            o.setStatus(OrderService.delete);
+            orderService.update(o);
+        }
         return Result.success();
+    }
+
+    //查询商品实时可用库存
+    @GetMapping("/foreproductStock/{pid}")
+    public Object productStock(@PathVariable("pid") int pid) {
+        Product product = productService.get(pid);
+        int available = productService.getAvailableStock(product);
+        Map<String, Object> map = new HashMap<>();
+        map.put("stock", product.getStock());
+        map.put("available", available);
+        return Result.success(map);
     }
 
     //请求评价（请求订单中订单项的评价）

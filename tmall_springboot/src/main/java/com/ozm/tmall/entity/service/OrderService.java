@@ -1,9 +1,9 @@
 package com.ozm.tmall.entity.service;
 
 import com.ozm.tmall.entity.dao.OrderDAO;
-import com.ozm.tmall.entity.pojo.Order;
-import com.ozm.tmall.entity.pojo.OrderItem;
-import com.ozm.tmall.entity.pojo.User;
+import com.ozm.tmall.entity.dao.OrderDiscountDAO;
+import com.ozm.tmall.entity.dao.OrderItemDiscountDAO;
+import com.ozm.tmall.entity.pojo.*;
 import com.ozm.tmall.util.Page4Navigator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheConfig;
@@ -17,7 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Calendar;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @CacheConfig(cacheNames = "orders")
@@ -29,11 +31,22 @@ public class OrderService {
     public static final String waitReview = "waitReview";
     public static final String finish = "finish";
     public static final String delete = "delete";
+    public static final String expired = "expired";
 
     @Autowired
     OrderDAO orderDAO;
     @Autowired
     OrderItemService orderItemService;
+    @Autowired
+    StockService stockService;
+    @Autowired
+    PromotionEngine promotionEngine;
+    @Autowired
+    PurchaseLimitService purchaseLimitService;
+    @Autowired
+    OrderDiscountDAO orderDiscountDAO;
+    @Autowired
+    OrderItemDiscountDAO orderItemDiscountDAO;
 
     @Cacheable(key="'orders-page-'+#p0+ '-' + #p1")
     public Page4Navigator<Order> list(int start,int size,int navigatePages){
@@ -79,8 +92,6 @@ public class OrderService {
         float total = 0;
         //添加订单到数据库
         add(order);
-        if(false)
-            throw new RuntimeException();
 
         for (OrderItem oi: ois) {
             oi.setOrder(order);
@@ -88,6 +99,73 @@ public class OrderService {
             total+=oi.getProduct().getPromotePrice()*oi.getNumber();
         }
         return total;
+    }
+
+    @CacheEvict(allEntries=true)
+    @Transactional(propagation= Propagation.REQUIRED,rollbackForClassName="Exception")
+    public float add(Order order, List<OrderItem> ois, User user) {
+        // 1. 限购校验
+        for (OrderItem oi : ois) {
+            purchaseLimitService.checkLimit(user, oi.getProduct(), oi.getNumber());
+        }
+
+        // 2. 促销计算
+        PromotionResult promoResult = promotionEngine.calculate(ois, user);
+
+        // 3. 设置订单金额字段
+        order.setOriginalTotal(promoResult.getOriginalTotal());
+        order.setDiscountTotal(promoResult.getDiscountTotal());
+        order.setPayAmount(promoResult.getPayAmount());
+
+        // 4. 设置过期时间(30分钟)
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.MINUTE, 30);
+        order.setExpireDate(cal.getTime());
+
+        // 5. 保存订单
+        add(order);
+
+        // 6. 为每个OrderItem设置价格快照和分摊优惠
+        for (OrderItem oi : ois) {
+            oi.setOrder(order);
+            oi.setUnitPrice(oi.getProduct().getPromotePrice());
+            oi.setLineTotal(oi.getUnitPrice() * oi.getNumber());
+            float itemDiscount = promoResult.getItemDiscountMap()
+                    .getOrDefault(oi.getId(), 0f);
+            oi.setDiscountAmount(itemDiscount);
+            oi.setPayAmount(oi.getLineTotal() - itemDiscount);
+            orderItemService.update(oi);
+        }
+
+        // 7. 保存订单级优惠明细
+        for (PromotionResult.PromotionDetail detail : promoResult.getDetails()) {
+            OrderDiscount od = new OrderDiscount();
+            od.setOrder(order);
+            od.setPromotionType(detail.getPromotionType());
+            od.setPromotionName(detail.getPromotionName());
+            od.setDiscountAmount(detail.getDiscountAmount());
+            orderDiscountDAO.save(od);
+
+            for (Map.Entry<Integer, Float> entry : detail.getItemShareMap().entrySet()) {
+                OrderItemDiscount oid = new OrderItemDiscount();
+                oid.setOrderItem(orderItemService.get(entry.getKey()));
+                oid.setDiscountAmount(entry.getValue());
+                orderItemDiscountDAO.save(oid);
+            }
+        }
+
+        // 8. Redis库存预占
+        stockService.reserveStock(order, ois);
+
+        return promoResult.getPayAmount();
+    }
+
+    @CacheEvict(allEntries=true)
+    @Transactional(propagation= Propagation.REQUIRED,rollbackForClassName="Exception")
+    public void cancelOrder(Order order) {
+        order.setStatus(OrderService.delete);
+        update(order);
+        stockService.releaseStock(order);
     }
 
     @CacheEvict(allEntries=true)
@@ -119,7 +197,11 @@ public class OrderService {
         List<OrderItem> orderItems = o.getOrderItems();
         float total = 0;
         for (OrderItem orderItem : orderItems) {
-            total+=orderItem.getProduct().getPromotePrice()*orderItem.getNumber();
+            if (orderItem.getPayAmount() > 0) {
+                total += orderItem.getPayAmount();
+            } else {
+                total += orderItem.getProduct().getPromotePrice() * orderItem.getNumber();
+            }
         }
         o.setTotal(total);
     }

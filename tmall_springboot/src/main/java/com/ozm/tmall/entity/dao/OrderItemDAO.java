@@ -5,7 +5,9 @@ import com.ozm.tmall.entity.pojo.OrderItem;
 import com.ozm.tmall.entity.pojo.Product;
 import com.ozm.tmall.entity.pojo.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
+import java.util.Date;
 import java.util.List;
 
 public interface OrderItemDAO extends JpaRepository<OrderItem,Integer> {
@@ -18,5 +20,7 @@ public interface OrderItemDAO extends JpaRepository<OrderItem,Integer> {
     //基于用户对象user，查询没有生成订单的订单项集合
     List<OrderItem> findByUserAndOrderIsNull(User user);
 
+    @Query("SELECT COALESCE(SUM(oi.number),0) FROM OrderItem oi WHERE oi.user = ?1 AND oi.product = ?2 AND oi.order IS NOT NULL AND oi.order.createDate >= ?3")
+    int sumNumberByUserAndProductAndOrderCreatedAfter(User user, Product product, Date after);
 
 }
