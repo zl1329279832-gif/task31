@@ -2,6 +2,7 @@ package com.ozm.tmall.entity.service;
 
 import com.ozm.tmall.entity.dao.ProductDAO;
 import com.ozm.tmall.entity.pojo.Product;
+import com.ozm.tmall.es.ProductESDAO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -18,6 +19,8 @@ public class InventoryService {
 
     @Autowired
     ProductDAO productDAO;
+    @Autowired
+    ProductESDAO productESDAO;
     @Autowired
     RedisTemplate<String, Object> redisTemplate;
 
@@ -82,7 +85,7 @@ public class InventoryService {
     }
 
     /**
-     * 确认库存扣减(支付成功): 预占量减少, DB stock 同步扣减
+     * 确认库存扣减(支付成功): 预占量减少, DB stock 同步扣减, ES 同步更新
      */
     @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
     public void confirmStock(int productId, int quantity) {
@@ -97,6 +100,12 @@ public class InventoryService {
         if (p != null) {
             p.setStock(Math.max(0, p.getStock() - quantity));
             productDAO.save(p);
+            // 同步 ES 缓存
+            try {
+                productESDAO.save(p);
+            } catch (Exception e) {
+                // ES 同步失败不阻断库存扣减
+            }
         }
     }
 

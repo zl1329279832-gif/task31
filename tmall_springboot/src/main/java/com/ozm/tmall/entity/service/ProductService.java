@@ -104,6 +104,16 @@ public class ProductService {
         }
     }
 
+    /**
+     * 同步单个商品到 ES (库存/价格变更后调用)
+     */
+    public void syncSingleProductToES(int productId) {
+        Product p = productDAO.findOne(productId);
+        if (p != null) {
+            productESDAO.save(p);
+        }
+    }
+
     /* ------------------       后端          ------------------      */
 
     /* ------------------       前端          ------------------      */
