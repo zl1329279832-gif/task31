@@ -46,6 +46,8 @@ public class Product{
     private int reviewCount; //销量
     @Transient
     private int saleCount; //累计评价
+    @Transient
+    private float effectivePrice; //促销后有效价格
 
 
     public void setProductSingleImages(List<ProductImage> productSingleImages) {
@@ -152,6 +154,14 @@ public class Product{
 
     public void setFirstProductImage(ProductImage firstProductImage) {
         this.firstProductImage = firstProductImage;
+    }
+
+    public float getEffectivePrice() {
+        return promotePrice > 0 ? promotePrice : originalPrice;
+    }
+
+    public void setEffectivePrice(float effectivePrice) {
+        this.effectivePrice = effectivePrice;
     }
 
     @Override

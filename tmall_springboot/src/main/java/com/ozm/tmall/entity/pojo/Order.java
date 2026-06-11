@@ -36,6 +36,11 @@ public class Order {
     private Date confirmDate;
     private String status;
 
+    // 促销结算字段
+    private float totalDiscount;
+    private float actualPayment;
+    private String paymentIdempotentKey;
+
     //一条订单项可以有多个商品
     @Transient
     private List<OrderItem> orderItems;
@@ -72,6 +77,9 @@ public class Order {
                 break;
             case OrderService.delete:
                 desc="刪除";
+                break;
+            case OrderService.cancelled:
+                desc="已取消";
                 break;
             default:
                 desc="未知";
@@ -191,6 +199,30 @@ public class Order {
 
     public void setTotalNumber(int totalNumber) {
         this.totalNumber = totalNumber;
+    }
+
+    public float getTotalDiscount() {
+        return totalDiscount;
+    }
+
+    public void setTotalDiscount(float totalDiscount) {
+        this.totalDiscount = totalDiscount;
+    }
+
+    public float getActualPayment() {
+        return actualPayment;
+    }
+
+    public void setActualPayment(float actualPayment) {
+        this.actualPayment = actualPayment;
+    }
+
+    public String getPaymentIdempotentKey() {
+        return paymentIdempotentKey;
+    }
+
+    public void setPaymentIdempotentKey(String paymentIdempotentKey) {
+        this.paymentIdempotentKey = paymentIdempotentKey;
     }
 
 }

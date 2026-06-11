@@ -11,6 +11,9 @@ import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.query.functionscore.FunctionScoreQueryBuilder;
 import org.elasticsearch.index.query.functionscore.ScoreFunctionBuilders;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheConfig;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +31,7 @@ import java.util.Date;
 import java.util.List;
 
 @Service
+@CacheConfig(cacheNames = "products")
 public class ProductService {
     /* ------------------       后端          ------------------      */
     @Autowired
@@ -76,8 +80,28 @@ public class ProductService {
     }
 
     //获取单个数据
+    @Cacheable(key = "'product-one-' + #p0")
     public Product get(int id) {
         return productDAO.findOne(id);
+    }
+
+    /**
+     * 更新商品价格并同步到 ES
+     */
+    @CacheEvict(allEntries = true)
+    public void updatePriceAndSync(Product product) {
+        productDAO.save(product);
+        productESDAO.save(product);
+    }
+
+    /**
+     * 批量同步所有商品价格到 ES (促销变更后调用)
+     */
+    public void syncPricesToES() {
+        List<Product> all = productDAO.findAll();
+        for (Product p : all) {
+            productESDAO.save(p);
+        }
     }
 
     /* ------------------       后端          ------------------      */

@@ -30,6 +30,12 @@ public class OrderItem {
     private User user;
     //商品订单购买数量
     private int number;
+
+    // 促销结算字段
+    private float originalSubtotal;
+    private float totalDiscount;
+    private float actualPayment;
+    private int reservedStock;
     public int getNumber() {
         return number;
     }
@@ -61,6 +67,36 @@ public class OrderItem {
         this.id = id;
     }
 
+    public float getOriginalSubtotal() {
+        return originalSubtotal;
+    }
 
+    public void setOriginalSubtotal(float originalSubtotal) {
+        this.originalSubtotal = originalSubtotal;
+    }
+
+    public float getTotalDiscount() {
+        return totalDiscount;
+    }
+
+    public void setTotalDiscount(float totalDiscount) {
+        this.totalDiscount = totalDiscount;
+    }
+
+    public float getActualPayment() {
+        return actualPayment;
+    }
+
+    public void setActualPayment(float actualPayment) {
+        this.actualPayment = actualPayment;
+    }
+
+    public int getReservedStock() {
+        return reservedStock;
+    }
+
+    public void setReservedStock(int reservedStock) {
+        this.reservedStock = reservedStock;
+    }
 
 }

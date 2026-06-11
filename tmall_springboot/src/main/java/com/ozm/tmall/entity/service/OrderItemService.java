@@ -46,6 +46,31 @@ public class OrderItemService {
         order.setTotalNumber(totalNumber);
     }
 
+    /**
+     * 填充订单项时使用促销后的实付金额(如有), 否则回退到 promotePrice。
+     */
+    public void fillWithDiscount(Order order) {
+        List<OrderItem> orderItems = listByOrder(order);
+        float total = 0;
+        float totalDiscount = 0;
+        int totalNumber = 0;
+        for (OrderItem oi : orderItems) {
+            if (oi.getActualPayment() > 0) {
+                total += oi.getActualPayment();
+            } else {
+                total += oi.getNumber() * oi.getProduct().getPromotePrice();
+            }
+            totalDiscount += oi.getTotalDiscount();
+            totalNumber += oi.getNumber();
+            productImageService.setFirstProdutImage(oi.getProduct());
+        }
+        order.setTotal(total);
+        order.setActualPayment(total);
+        order.setTotalDiscount(totalDiscount);
+        order.setOrderItems(orderItems);
+        order.setTotalNumber(totalNumber);
+    }
+
     @Cacheable(key="'orderItems-oid-'+ #p0.id")
     public List<OrderItem> listByOrder(Order order) {
         return orderItemDAO.findByOrderOrderByIdDesc(order);
