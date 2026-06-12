@@ -44,6 +44,10 @@ public class ForeRESTController {
     CouponService couponService;
     @Autowired
     PurchaseLimitService purchaseLimitService;
+    @Autowired(required = false)
+    FulfillmentService fulfillmentService;
+    @Autowired(required = false)
+    PriceProtectionService priceProtectionService;
 
 
     //首页映射
@@ -469,5 +473,98 @@ public class ForeRESTController {
         review.setUser(user);
         reviewService.add(review);
         return Result.success();
+    }
+
+    // ==================== 分阶段履约接口 ====================
+
+    // 部分取消 (待支付订单, 取消部分订单项)
+    @PutMapping("/forepartialCancelOrder")
+    public Object partialCancelOrder(@RequestParam("oid") int oid,
+                                     @RequestParam("itemIds") List<Integer> itemIds,
+                                     HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        if (fulfillmentService == null) return Result.fail("履约服务不可用");
+        try {
+            int count = fulfillmentService.partialCancel(oid, itemIds);
+            Map<String, Object> map = new HashMap<>();
+            map.put("cancelledCount", count);
+            return Result.success(map);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    // 部分退款 (已支付订单)
+    @PostMapping("/forepartialRefund")
+    public Object partialRefund(@RequestParam("oid") int oid,
+                                @RequestBody Map<String, Object> body,
+                                HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        if (fulfillmentService == null) return Result.fail("履约服务不可用");
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Integer> rawItems = (Map<String, Integer>) body.get("items");
+            String reason = (String) body.get("reason");
+            Map<Integer, Integer> refundItems = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> e : rawItems.entrySet()) {
+                refundItems.put(Integer.parseInt(e.getKey()), e.getValue());
+            }
+            List<OrderItemRefund> refunds = fulfillmentService.partialRefund(oid, refundItems, reason);
+            float totalRefund = 0;
+            for (OrderItemRefund r : refunds) totalRefund += r.getRefundAmount();
+            Map<String, Object> map = new HashMap<>();
+            map.put("refunds", refunds.size());
+            map.put("totalRefund", totalRefund);
+            return Result.success(map);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    // ==================== 保价接口 ====================
+
+    // 申请保价
+    @PostMapping("/forepriceProtectionClaim")
+    public Object priceProtectionClaim(@RequestParam("oid") int oid,
+                                       @RequestParam("orderItemId") int orderItemId,
+                                       HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        if (priceProtectionService == null) return Result.fail("保价服务不可用");
+        try {
+            PriceProtectionClaim claim = priceProtectionService.submitClaim(oid, orderItemId, user);
+            Map<String, Object> map = new HashMap<>();
+            map.put("claimId", claim.getId());
+            map.put("totalClaim", claim.getTotalClaim());
+            map.put("priceDifference", claim.getPriceDifference());
+            return Result.success(map);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    // 查看保价差额预览
+    @GetMapping("/forepriceProtectionDiff")
+    public Object priceProtectionDiff(@RequestParam("orderItemId") int orderItemId,
+                                      HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        if (priceProtectionService == null) return Result.fail("保价服务不可用");
+        float diff = priceProtectionService.calculateProtectionDifference(orderItemId);
+        Map<String, Object> map = new HashMap<>();
+        map.put("difference", diff);
+        return Result.success(map);
+    }
+
+    // 查看我的保价申请
+    @GetMapping("/foremyProtectionClaims")
+    public Object myProtectionClaims(HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        if (priceProtectionService == null) return Result.fail("保价服务不可用");
+        List<PriceProtectionClaim> claims = priceProtectionService.getClaimsByUser(user);
+        return Result.success(claims);
     }
 }

@@ -41,6 +41,10 @@ public class Order {
     private float actualPayment;
     private String paymentIdempotentKey;
 
+    // 保价与退款字段
+    private Date priceProtectionExpireDate;
+    private float totalRefunded;
+
     //一条订单项可以有多个商品
     @Transient
     private List<OrderItem> orderItems;
@@ -223,6 +227,22 @@ public class Order {
 
     public void setPaymentIdempotentKey(String paymentIdempotentKey) {
         this.paymentIdempotentKey = paymentIdempotentKey;
+    }
+
+    public Date getPriceProtectionExpireDate() {
+        return priceProtectionExpireDate;
+    }
+
+    public void setPriceProtectionExpireDate(Date priceProtectionExpireDate) {
+        this.priceProtectionExpireDate = priceProtectionExpireDate;
+    }
+
+    public float getTotalRefunded() {
+        return totalRefunded;
+    }
+
+    public void setTotalRefunded(float totalRefunded) {
+        this.totalRefunded = totalRefunded;
     }
 
 }

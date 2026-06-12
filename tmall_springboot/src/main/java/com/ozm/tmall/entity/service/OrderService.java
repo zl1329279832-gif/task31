@@ -57,6 +57,8 @@ public class OrderService {
     OrderItemDiscountDAO orderItemDiscountDAO;
     @Autowired
     RedisTemplate<String, Object> redisTemplate;
+    @Autowired(required = false)
+    PriceProtectionService priceProtectionService;
 
     private DefaultRedisScript<Long> idempotentScript;
 
@@ -222,6 +224,11 @@ public class OrderService {
             // 8. 同步 ES 价格缓存 (确保促销后搜索价格一致)
             productService.syncPricesToES();
 
+            // 9. 创建价格快照 (保价功能)
+            if (priceProtectionService != null) {
+                priceProtectionService.createPriceSnapshots(order, ois);
+            }
+
             return new SettlementResult(order.getId(), totalOriginal, totalDiscount, actualPayment);
 
         } catch (Exception e) {
@@ -320,6 +327,11 @@ public class OrderService {
 
         // 删除超时 key
         redisTemplate.delete("order:timeout:" + order.getOrderCode());
+
+        // 设置保价窗口 (支付成功后 7 天)
+        if (priceProtectionService != null) {
+            priceProtectionService.setProtectionWindow(order, PriceProtectionService.DEFAULT_PROTECTION_WINDOW_MS);
+        }
 
         return true;
     }

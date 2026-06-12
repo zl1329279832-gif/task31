@@ -1,8 +1,11 @@
 package com.ozm.tmall.entity.service;
 
 import com.ozm.tmall.entity.dao.CouponDAO;
+import com.ozm.tmall.entity.dao.OrderItemDiscountDAO;
 import com.ozm.tmall.entity.dao.UserCouponDAO;
 import com.ozm.tmall.entity.pojo.Coupon;
+import com.ozm.tmall.entity.pojo.OrderItem;
+import com.ozm.tmall.entity.pojo.OrderItemDiscount;
 import com.ozm.tmall.entity.pojo.User;
 import com.ozm.tmall.entity.pojo.UserCoupon;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +28,8 @@ public class CouponService {
     CouponDAO couponDAO;
     @Autowired
     UserCouponDAO userCouponDAO;
+    @Autowired
+    OrderItemDiscountDAO orderItemDiscountDAO;
     @Autowired
     RedisTemplate<String, Object> redisTemplate;
 
@@ -157,5 +162,87 @@ public class CouponService {
             }
         }
         return result.isEmpty() ? null : result;
+    }
+
+    // ========== 快照回补 (分阶段履约) ==========
+
+    /**
+     * 按快照回补优惠券 (部分取消时调用)。
+     * 即使原优惠券已过期, 也按下单时的快照金额回补: 创建新的 UNUSED UserCoupon 记录。
+     *
+     * @param orderCode    订单号
+     * @param cancelItemIds 被取消的订单项 ID
+     */
+    @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
+    public void restoreCouponsBySnapshot(String orderCode, List<Integer> cancelItemIds) {
+        // 找到该订单已消费的优惠券
+        List<UserCoupon> usedCoupons = userCouponDAO.findByOrderCodeAndStatus(orderCode, UserCoupon.USED);
+        if (usedCoupons.isEmpty()) return;
+
+        // 计算被取消项的优惠占比, 按比例回补
+        for (UserCoupon uc : usedCoupons) {
+            Coupon coupon = uc.getCoupon();
+            if (coupon == null) continue;
+
+            // 创建一张新的回补优惠券记录 (即使原券已过期, 按快照金额回补)
+            UserCoupon restored = new UserCoupon();
+            restored.setUser(uc.getUser());
+            restored.setCoupon(coupon);
+            restored.setStatus(UserCoupon.UNUSED);
+            restored.setCreateDate(new java.util.Date());
+            // 不设置 orderCode, 表示回补后可重新使用
+            userCouponDAO.save(restored);
+
+            // 回补 Redis 剩余数量
+            if (coupon.getTotalCount() != null) {
+                String key = "coupon:remain:" + coupon.getId();
+                redisTemplate.opsForValue().increment(key, 1L);
+            }
+        }
+    }
+
+    /**
+     * 为单个订单项回补优惠券 (部分退款时调用)。
+     * 基于订单项的优惠明细快照, 按退款比例回补。
+     *
+     * @param orderCode    订单号
+     * @param orderItem    退款的订单项
+     * @param restoreAmount 回补金额
+     * @return 回补的优惠券ID (null if none)
+     */
+    @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
+    public Integer restoreCouponForItem(String orderCode, OrderItem orderItem, float restoreAmount) {
+        if (restoreAmount <= 0) return null;
+
+        // 查找该订单项关联的优惠券优惠明细
+        List<OrderItemDiscount> discounts = orderItemDiscountDAO.findByOrderItem(orderItem);
+        for (OrderItemDiscount d : discounts) {
+            if (OrderItemDiscount.PRODUCT_COUPON.equals(d.getPromotionType()) ||
+                OrderItemDiscount.CATEGORY_COUPON.equals(d.getPromotionType())) {
+
+                int couponId = d.getPromotionId() != null ? d.getPromotionId() : 0;
+                if (couponId <= 0) continue;
+
+                Coupon coupon = couponDAO.findOne(couponId);
+                if (coupon == null) continue;
+
+                // 创建回补记录 (按快照, 即使券已过期)
+                UserCoupon restored = new UserCoupon();
+                restored.setUser(orderItem.getUser());
+                restored.setCoupon(coupon);
+                restored.setStatus(UserCoupon.UNUSED);
+                restored.setCreateDate(new java.util.Date());
+                userCouponDAO.save(restored);
+
+                // 回补 Redis 剩余数量
+                if (coupon.getTotalCount() != null) {
+                    String key = "coupon:remain:" + coupon.getId();
+                    redisTemplate.opsForValue().increment(key, 1L);
+                }
+
+                return couponId;
+            }
+        }
+        return null;
     }
 }

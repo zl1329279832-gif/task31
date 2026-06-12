@@ -24,4 +24,7 @@ public interface OrderItemDAO extends JpaRepository<OrderItem,Integer> {
            "AND oi.order.status <> 'delete' AND oi.order.payDate IS NOT NULL")
     int sumPurchasedByUserAndProduct(User user, Product product);
 
+    // 按履约状态查询订单项
+    List<OrderItem> findByOrderAndFulfillmentStatus(Order order, String fulfillmentStatus);
+
 }

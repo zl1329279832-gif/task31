@@ -104,6 +104,16 @@ public class ProductService {
         }
     }
 
+    /**
+     * 同步单个商品价格到 ES (部分操作后按商品级别同步)
+     */
+    public void syncPriceToES(int productId) {
+        Product p = productDAO.findOne(productId);
+        if (p != null) {
+            productESDAO.save(p);
+        }
+    }
+
     /* ------------------       后端          ------------------      */
 
     /* ------------------       前端          ------------------      */

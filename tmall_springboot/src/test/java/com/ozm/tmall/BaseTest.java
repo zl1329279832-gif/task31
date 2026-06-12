@@ -28,6 +28,8 @@ public abstract class BaseTest {
     @Autowired protected UserCouponDAO userCouponDAO;
     @Autowired protected OrderItemDiscountDAO orderItemDiscountDAO;
     @Autowired protected PurchaseLimitDAO purchaseLimitDAO;
+    @Autowired(required = false) protected PriceProtectionClaimDAO priceProtectionClaimDAO;
+    @Autowired(required = false) protected OrderItemRefundDAO orderItemRefundDAO;
 
     @Autowired protected ProductService productService;
     @Autowired protected OrderService orderService;
@@ -36,6 +38,8 @@ public abstract class BaseTest {
     @Autowired protected PromotionService promotionService;
     @Autowired protected CouponService couponService;
     @Autowired protected PurchaseLimitService purchaseLimitService;
+    @Autowired(required = false) protected FulfillmentService fulfillmentService;
+    @Autowired(required = false) protected PriceProtectionService priceProtectionService;
 
     @Autowired protected RedisTemplate<String, Object> redisTemplate;
 

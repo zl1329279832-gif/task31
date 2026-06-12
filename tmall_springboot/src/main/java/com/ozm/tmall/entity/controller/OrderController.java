@@ -1,6 +1,8 @@
 package com.ozm.tmall.entity.controller;
 
 import com.ozm.tmall.entity.pojo.Order;
+import com.ozm.tmall.entity.pojo.OrderItem;
+import com.ozm.tmall.entity.service.FulfillmentService;
 import com.ozm.tmall.entity.service.OrderItemService;
 import com.ozm.tmall.entity.service.OrderService;
 import com.ozm.tmall.util.Page4Navigator;
@@ -9,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
-import java.util.Date;
+import java.util.*;
 
 @RestController
 public class OrderController {
@@ -18,36 +20,58 @@ public class OrderController {
     OrderService orderService;
     @Autowired
     OrderItemService orderItemService;
+    @Autowired(required = false)
+    FulfillmentService fulfillmentService;
+
     @GetMapping("/orders")
     public Page4Navigator<Order> list(
             @RequestParam(value = "start", defaultValue = "0") int start,
             @RequestParam(value = "size", defaultValue = "5") int size) throws Exception {
         start = start<0?0:start;
-        //请求订单数据
         Page4Navigator<Order> page =orderService.list(start, size, 5);
-        //为Order对象注入OrderItem数据
         orderItemService.fill(page.getContent());
-//      removeOrderFromOrderItem，它的作用是把订单里的订单项的订单属性设置为空。。。
-//      比如有个 order, 拿到它的 orderItems， 然后再把这些orderItems的order属性，设置为空。
-//      为什么要做这个事情呢？ 因为SpringMVC ( springboot 里内置的mvc框架是 这个东西)的 RESTFUL 注解，在把一个Order转换为json的同时，
-//      会把其对应的 orderItems 转换为 json数组， 而 orderItem对象上有 order属性， 这个order 属性又会被转换为 json对象，然后这个order 下又有 orderItems 。。。
-//      就这样就会产生无穷递归，系统就会报错了。
-//      所以这里采用 removeOrderFromOrderItem 把 OrderItem的order设置为空就可以了。
         orderService.removeOrderFromOrderItem(page.getContent());
         return page;
     }
 
-
-    //发货 订单的增加和删除功能交由前台完成，后台不提供
-    // var url =  "deliveryOrder/"+order.id;
+    // 原有整单发货 (向后兼容)
     @PutMapping("/deliveryOrder/{oid}")
     public Object deliveryOrder(@PathVariable int oid) throws IOException {
         Order o = orderService.get(oid);
-        //添加发货时间
-        o.setDeliveryDate(new Date());
-        o.setStatus(OrderService.waitConfirm);
-        orderService.update(o);
+        if (fulfillmentService != null) {
+            // 使用分批发货: 全部项全量发货
+            List<OrderItem> items = orderItemService.listByOrder(o);
+            Map<Integer, Integer> shipments = new LinkedHashMap<>();
+            for (OrderItem oi : items) {
+                int remaining = oi.getNumber() - oi.getShippedQuantity();
+                if (remaining > 0) {
+                    shipments.put(oi.getId(), remaining);
+                }
+            }
+            if (!shipments.isEmpty()) {
+                fulfillmentService.batchShip(oid, shipments);
+            }
+        } else {
+            o.setDeliveryDate(new Date());
+            o.setStatus(OrderService.waitConfirm);
+            orderService.update(o);
+        }
         return Result.success();
+    }
+
+    // 分批发货 (新增)
+    @PostMapping("/batchDeliveryOrder/{oid}")
+    public Object batchDeliveryOrder(@PathVariable int oid,
+                                     @RequestBody Map<Integer, Integer> shipments) {
+        if (fulfillmentService == null) {
+            return Result.fail("分批发货服务不可用");
+        }
+        try {
+            fulfillmentService.batchShip(oid, shipments);
+            return Result.success();
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
     }
 
 }

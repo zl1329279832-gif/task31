@@ -1,6 +1,7 @@
 package com.ozm.tmall.entity.pojo;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.ozm.tmall.entity.service.FulfillmentStatus;
 
 import javax.persistence.*;
 
@@ -36,6 +37,14 @@ public class OrderItem {
     private float totalDiscount;
     private float actualPayment;
     private int reservedStock;
+
+    // 分阶段履约字段
+    private String fulfillmentStatus = FulfillmentStatus.PENDING;
+    private int shippedQuantity;
+
+    // 价格快照字段 (下单时冻结)
+    private float snapshotUnitPrice;
+    private float snapshotOriginalUnitPrice;
 
     @Version
     private int version;
@@ -100,6 +109,38 @@ public class OrderItem {
 
     public void setReservedStock(int reservedStock) {
         this.reservedStock = reservedStock;
+    }
+
+    public String getFulfillmentStatus() {
+        return fulfillmentStatus;
+    }
+
+    public void setFulfillmentStatus(String fulfillmentStatus) {
+        this.fulfillmentStatus = fulfillmentStatus;
+    }
+
+    public int getShippedQuantity() {
+        return shippedQuantity;
+    }
+
+    public void setShippedQuantity(int shippedQuantity) {
+        this.shippedQuantity = shippedQuantity;
+    }
+
+    public float getSnapshotUnitPrice() {
+        return snapshotUnitPrice;
+    }
+
+    public void setSnapshotUnitPrice(float snapshotUnitPrice) {
+        this.snapshotUnitPrice = snapshotUnitPrice;
+    }
+
+    public float getSnapshotOriginalUnitPrice() {
+        return snapshotOriginalUnitPrice;
+    }
+
+    public void setSnapshotOriginalUnitPrice(float snapshotOriginalUnitPrice) {
+        this.snapshotOriginalUnitPrice = snapshotOriginalUnitPrice;
     }
 
 }
