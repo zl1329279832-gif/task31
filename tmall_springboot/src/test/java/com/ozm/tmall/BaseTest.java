@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.junit4.SpringRunner;
 
+import java.util.Collections;
 import java.util.Date;
 
 @RunWith(SpringRunner.class)
@@ -28,6 +29,8 @@ public abstract class BaseTest {
     @Autowired protected UserCouponDAO userCouponDAO;
     @Autowired protected OrderItemDiscountDAO orderItemDiscountDAO;
     @Autowired protected PurchaseLimitDAO purchaseLimitDAO;
+    @Autowired protected PriceProtectionClaimDAO priceProtectionClaimDAO;
+    @Autowired protected OrderItemRefundDAO orderItemRefundDAO;
 
     @Autowired protected ProductService productService;
     @Autowired protected OrderService orderService;
@@ -36,6 +39,9 @@ public abstract class BaseTest {
     @Autowired protected PromotionService promotionService;
     @Autowired protected CouponService couponService;
     @Autowired protected PurchaseLimitService purchaseLimitService;
+    @Autowired protected FulfillmentService fulfillmentService;
+    @Autowired protected RefundService refundService;
+    @Autowired protected PriceProtectionService priceProtectionService;
 
     @Autowired protected RedisTemplate<String, Object> redisTemplate;
 
@@ -112,5 +118,32 @@ public abstract class BaseTest {
 
     protected Date futureDate() {
         return new Date(System.currentTimeMillis() + 86400000);
+    }
+
+    /**
+     * 创建已支付的订单(含快照价格和库存确认)
+     */
+    protected Order createPaidOrder(User user, Product product, int qty) {
+        inventoryService.ensureStockInRedis(product.getId());
+        OrderItem oi = createOrderItem(user, product, qty);
+
+        Order order = new Order();
+        order.setOrderCode("PAID_" + System.currentTimeMillis() + "_" + Thread.currentThread().getId());
+        order.setCreateDate(new Date());
+        order.setUser(user);
+        order.setStatus(OrderService.waitPay);
+
+        orderService.createOrderWithSettlement(order, Collections.singletonList(oi), null);
+        orderService.processPayment(order.getId());
+        return order;
+    }
+
+    protected void cleanupRedis(Product p, String orderCode) {
+        redisTemplate.delete("stock:available:" + p.getId());
+        redisTemplate.delete("stock:lock:" + p.getId());
+        if (orderCode != null) {
+            redisTemplate.delete("order:timeout:" + orderCode);
+            redisTemplate.delete("order:idempotent:" + orderCode);
+        }
     }
 }

@@ -9,6 +9,12 @@ import javax.persistence.*;
 @JsonIgnoreProperties({ "handler","hibernateLazyInitializer" })
 public class OrderItem {
 
+    public static final String FS_PENDING = "PENDING";
+    public static final String FS_PARTIALLY_SHIPPED = "PARTIALLY_SHIPPED";
+    public static final String FS_SHIPPED = "SHIPPED";
+    public static final String FS_CANCELLED = "CANCELLED";
+    public static final String FS_REFUNDED = "REFUNDED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id")
@@ -36,6 +42,14 @@ public class OrderItem {
     private float totalDiscount;
     private float actualPayment;
     private int reservedStock;
+
+    // 履约状态与分批发货
+    private String fulfillmentStatus;
+    private int shippedQuantity;
+
+    // 价格快照 (下单时冻结)
+    private float snapshotUnitPrice;
+    private float snapshotOriginalUnitPrice;
 
     @Version
     private int version;
@@ -100,6 +114,42 @@ public class OrderItem {
 
     public void setReservedStock(int reservedStock) {
         this.reservedStock = reservedStock;
+    }
+
+    public String getFulfillmentStatus() {
+        return fulfillmentStatus;
+    }
+
+    public void setFulfillmentStatus(String fulfillmentStatus) {
+        this.fulfillmentStatus = fulfillmentStatus;
+    }
+
+    public int getShippedQuantity() {
+        return shippedQuantity;
+    }
+
+    public void setShippedQuantity(int shippedQuantity) {
+        this.shippedQuantity = shippedQuantity;
+    }
+
+    public float getSnapshotUnitPrice() {
+        return snapshotUnitPrice;
+    }
+
+    public void setSnapshotUnitPrice(float snapshotUnitPrice) {
+        this.snapshotUnitPrice = snapshotUnitPrice;
+    }
+
+    public float getSnapshotOriginalUnitPrice() {
+        return snapshotOriginalUnitPrice;
+    }
+
+    public void setSnapshotOriginalUnitPrice(float snapshotOriginalUnitPrice) {
+        this.snapshotOriginalUnitPrice = snapshotOriginalUnitPrice;
+    }
+
+    public int getVersion() {
+        return version;
     }
 
 }

@@ -128,6 +128,28 @@ public class OrderItemService {
         orderItemDAO.delete(id);
     }
 
-
-
+    /**
+     * 使用快照价格填充订单(含履约状态)
+     */
+    public void fillWithFulfillment(Order order) {
+        List<OrderItem> orderItems = listByOrder(order);
+        float total = 0;
+        float totalDiscount = 0;
+        int totalNumber = 0;
+        for (OrderItem oi : orderItems) {
+            if (oi.getSnapshotUnitPrice() > 0) {
+                total += oi.getActualPayment() > 0 ? oi.getActualPayment() : oi.getSnapshotUnitPrice() * oi.getNumber();
+            } else {
+                total += oi.getProduct().getPromotePrice() * oi.getNumber();
+            }
+            totalDiscount += oi.getTotalDiscount();
+            totalNumber += oi.getNumber();
+            productImageService.setFirstProdutImage(oi.getProduct());
+        }
+        order.setTotal(total);
+        order.setActualPayment(total);
+        order.setTotalDiscount(totalDiscount);
+        order.setOrderItems(orderItems);
+        order.setTotalNumber(totalNumber);
+    }
 }

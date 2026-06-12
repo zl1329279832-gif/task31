@@ -1,8 +1,9 @@
 package com.ozm.tmall.entity.controller;
 
 import com.ozm.tmall.entity.pojo.Order;
-import com.ozm.tmall.entity.service.OrderItemService;
-import com.ozm.tmall.entity.service.OrderService;
+import com.ozm.tmall.entity.pojo.OrderItem;
+import com.ozm.tmall.entity.pojo.PriceProtectionClaim;
+import com.ozm.tmall.entity.service.*;
 import com.ozm.tmall.util.Page4Navigator;
 import com.ozm.tmall.util.Result;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 public class OrderController {
@@ -18,6 +21,10 @@ public class OrderController {
     OrderService orderService;
     @Autowired
     OrderItemService orderItemService;
+    @Autowired
+    FulfillmentService fulfillmentService;
+    @Autowired
+    PriceProtectionService priceProtectionService;
     @GetMapping("/orders")
     public Page4Navigator<Order> list(
             @RequestParam(value = "start", defaultValue = "0") int start,
@@ -47,7 +54,74 @@ public class OrderController {
         o.setDeliveryDate(new Date());
         o.setStatus(OrderService.waitConfirm);
         orderService.update(o);
+
+        // 同步更新所有订单项的履约状态为已发货
+        List<OrderItem> items = orderItemService.listByOrder(o);
+        for (OrderItem oi : items) {
+            if (OrderItem.FS_PENDING.equals(oi.getFulfillmentStatus())
+                    || OrderItem.FS_PARTIALLY_SHIPPED.equals(oi.getFulfillmentStatus())) {
+                oi.setFulfillmentStatus(OrderItem.FS_SHIPPED);
+                oi.setShippedQuantity(oi.getNumber());
+                orderItemService.update(oi);
+            }
+        }
+
         return Result.success();
+    }
+
+    // ========== 分阶段履约与保价管理接口 ==========
+
+    //分批发货
+    @PutMapping("/shipBatch/{oid}")
+    public Object shipBatch(@PathVariable int oid, @RequestBody Map<Integer, Integer> itemShipments) {
+        try {
+            fulfillmentService.shipBatch(oid, itemShipments);
+            return Result.success();
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    //取消未发货订单项
+    @PutMapping("/cancelItems/{oid}")
+    public Object cancelItems(@PathVariable int oid, @RequestBody Map<Integer, Integer> itemCancellations) {
+        try {
+            fulfillmentService.cancelUnshippedItems(oid, itemCancellations);
+            return Result.success();
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    //审批通过保价申请
+    @PutMapping("/approvePriceProtection/{claimId}")
+    public Object approvePriceProtection(@PathVariable int claimId,
+                                         @RequestParam(value = "reason", required = false) String reason) {
+        try {
+            boolean ok = priceProtectionService.approveClaim(claimId, reason);
+            return ok ? Result.success() : Result.fail("申请已被处理");
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    //拒绝保价申请
+    @PutMapping("/rejectPriceProtection/{claimId}")
+    public Object rejectPriceProtection(@PathVariable int claimId,
+                                        @RequestParam("reason") String reason) {
+        try {
+            boolean ok = priceProtectionService.rejectClaim(claimId, reason);
+            return ok ? Result.success() : Result.fail("申请已被处理");
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    //查看待处理保价申请
+    @GetMapping("/priceProtectionClaims")
+    public Object listPendingClaims() {
+        List<PriceProtectionClaim> claims = priceProtectionService.listPendingClaims();
+        return Result.success(claims);
     }
 
 }

@@ -39,6 +39,8 @@ public class OrderService {
     public static final String delete = "delete";
     public static final String cancelled = "cancelled";
 
+    public static final int PRICE_PROTECTION_DAYS = 7;
+
     @Autowired
     OrderDAO orderDAO;
     @Autowired
@@ -177,6 +179,13 @@ public class OrderService {
             // 4. 持久化订单
             add(order);
 
+            // 设置保价窗口
+            Calendar cal = Calendar.getInstance();
+            cal.setTime(new Date());
+            cal.add(Calendar.DAY_OF_MONTH, PRICE_PROTECTION_DAYS);
+            order.setPriceProtectionExpireDate(cal.getTime());
+            order.setTotalRefunded(0f);
+
             // 5. 持久化订单项 + 优惠明细
             float totalOriginal = 0;
             float totalDiscount = 0;
@@ -185,6 +194,12 @@ public class OrderService {
                 float original = oi.getProduct().getPromotePrice() * oi.getNumber();
                 oi.setOriginalSubtotal(original);
                 oi.setReservedStock(oi.getNumber());
+
+                // 冻结价格快照
+                oi.setSnapshotUnitPrice(oi.getProduct().getPromotePrice());
+                oi.setSnapshotOriginalUnitPrice(oi.getProduct().getOriginalPrice());
+                oi.setFulfillmentStatus(OrderItem.FS_PENDING);
+                oi.setShippedQuantity(0);
 
                 float itemDiscount = ctx.getTotalDiscountForItem(oi.getId());
                 oi.setTotalDiscount(itemDiscount);

@@ -21,4 +21,8 @@ public interface OrderDAO extends JpaRepository<Order,Integer>{
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Order o SET o.status = ?2 WHERE o.id = ?1 AND o.status = ?3")
     int updateStatusIf(int orderId, String newStatus, String expectedStatus);
+
+    @Query("SELECT o FROM Order o WHERE o.status = ?1 AND o.priceProtectionExpireDate IS NOT NULL " +
+           "AND o.priceProtectionExpireDate < ?2")
+    List<Order> findExpiredPriceProtection(String status, Date now);
 }

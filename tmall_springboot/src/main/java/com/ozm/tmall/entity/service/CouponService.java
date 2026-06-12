@@ -158,4 +158,42 @@ public class CouponService {
         }
         return result.isEmpty() ? null : result;
     }
+
+    /**
+     * 基于快照回补优惠券(退款时)。
+     * 即使优惠券模板已过期, 也将 UserCoupon 恢复为 UNUSED 状态,
+     * 并回补 Redis 剩余数量。
+     * @return 恢复的 UserCoupon, 如果未找到则返回 null
+     */
+    @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
+    public UserCoupon restoreCouponFromSnapshot(String orderCode, int couponId) {
+        Coupon coupon = couponDAO.findOne(couponId);
+        if (coupon == null) return null;
+
+        // 查找该订单使用的此优惠券
+        List<UserCoupon> used = userCouponDAO.findByOrderCodeAndStatus(orderCode, UserCoupon.USED);
+        UserCoupon target = null;
+        for (UserCoupon uc : used) {
+            if (uc.getCoupon().getId() == couponId) {
+                target = uc;
+                break;
+            }
+        }
+
+        if (target == null) return null;
+
+        // 恢复为 UNUSED
+        target.setStatus(UserCoupon.UNUSED);
+        target.setOrderCode(null);
+        target.setUseDate(null);
+        userCouponDAO.save(target);
+
+        // 回补 Redis 剩余数量
+        if (coupon.getTotalCount() != null) {
+            String key = "coupon:remain:" + coupon.getId();
+            redisTemplate.opsForValue().increment(key, 1L);
+        }
+
+        return target;
+    }
 }

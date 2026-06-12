@@ -41,15 +41,6 @@ public class ConcurrentOrderTest extends BaseTest {
         return order;
     }
 
-    private void cleanupRedis(Product p, String orderCode) {
-        redisTemplate.delete("stock:available:" + p.getId());
-        redisTemplate.delete("stock:lock:" + p.getId());
-        if (orderCode != null) {
-            redisTemplate.delete("order:timeout:" + orderCode);
-            redisTemplate.delete("order:idempotent:" + orderCode);
-        }
-    }
-
     // ===== 测试 1: 支付与取消并发竞争 =====
 
     /**

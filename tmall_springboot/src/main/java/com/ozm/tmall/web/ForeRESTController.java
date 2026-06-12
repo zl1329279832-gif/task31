@@ -44,6 +44,12 @@ public class ForeRESTController {
     CouponService couponService;
     @Autowired
     PurchaseLimitService purchaseLimitService;
+    @Autowired
+    FulfillmentService fulfillmentService;
+    @Autowired
+    RefundService refundService;
+    @Autowired
+    PriceProtectionService priceProtectionService;
 
 
     //首页映射
@@ -469,5 +475,49 @@ public class ForeRESTController {
         review.setUser(user);
         reviewService.add(review);
         return Result.success();
+    }
+
+    // ========== 分阶段履约与保价新增接口 ==========
+
+    //订单详情(含履约状态)
+    @GetMapping("/foreorderDetail/{oid}")
+    public Object orderDetail(@PathVariable int oid, HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        Order order = orderService.get(oid);
+        if (order == null) return Result.fail("订单不存在");
+        if (order.getUser().getId() != user.getId()) return Result.fail("无权查看此订单");
+        orderItemService.fillWithFulfillment(order);
+        orderService.removeOrderFromOrderItem(order);
+        return Result.success(order);
+    }
+
+    //提交保价申请
+    @PostMapping("/forepriceProtectionClaim")
+    public Object submitPriceProtectionClaim(@RequestParam("orderItemId") int orderItemId, HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        try {
+            PriceProtectionClaim claim = priceProtectionService.submitClaim(orderItemId, user);
+            return Result.success(claim);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    //申请部分退款
+    @PostMapping("/forepartialRefund")
+    public Object requestPartialRefund(@RequestParam("orderItemId") int orderItemId,
+                                       @RequestParam("quantity") int quantity,
+                                       @RequestParam(value = "reason", required = false) String reason,
+                                       HttpSession session) {
+        User user = (User) session.getAttribute("user");
+        if (null == user) return Result.fail("未登录");
+        try {
+            OrderItemRefund refund = refundService.processPartialRefund(orderItemId, quantity, reason);
+            return Result.success(refund);
+        } catch (RuntimeException e) {
+            return Result.fail(e.getMessage());
+        }
     }
 }

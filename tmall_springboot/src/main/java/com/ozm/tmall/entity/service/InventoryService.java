@@ -24,6 +24,7 @@ public class InventoryService {
     private DefaultRedisScript<Long> decrementScript;
     private DefaultRedisScript<Long> releaseScript;
     private DefaultRedisScript<Long> confirmScript;
+    private DefaultRedisScript<Long> restoreConfirmedScript;
 
     @PostConstruct
     public void init() {
@@ -38,6 +39,10 @@ public class InventoryService {
         confirmScript = new DefaultRedisScript<>();
         confirmScript.setLocation(new ClassPathResource("lua/confirm_stock.lua"));
         confirmScript.setResultType(Long.class);
+
+        restoreConfirmedScript = new DefaultRedisScript<>();
+        restoreConfirmedScript.setLocation(new ClassPathResource("lua/restore_confirmed_stock.lua"));
+        restoreConfirmedScript.setResultType(Long.class);
     }
 
     /**
@@ -127,6 +132,25 @@ public class InventoryService {
                 releaseStock(rpid, reservedQuantities.get(rpid));
             }
             throw e;
+        }
+    }
+
+    /**
+     * 恢复已确认库存(支付后退款): 原子增加 available, 同步 DB stock
+     */
+    @Transactional(propagation = Propagation.REQUIRED, rollbackForClassName = "Exception")
+    public void restoreConfirmedStock(int productId, int quantity) {
+        String key = "stock:available:" + productId;
+        redisTemplate.execute(
+                restoreConfirmedScript,
+                Collections.singletonList(key),
+                quantity
+        );
+        // 同步 DB
+        Product p = productDAO.findOne(productId);
+        if (p != null) {
+            p.setStock(p.getStock() + quantity);
+            productDAO.save(p);
         }
     }
 }
